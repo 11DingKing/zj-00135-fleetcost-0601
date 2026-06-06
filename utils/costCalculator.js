@@ -241,18 +241,34 @@ async function calculateTripCost(
   return result;
 }
 
-async function recalculateAllRunningOrders(newFuelPrice, month) {
+async function recalculateOrdersByCriteria({
+  month,
+  vehicleId = null,
+  includeCompleted = true,
+  costPriceOverrides = null,
+}) {
   const TransportOrder = require("../models/TransportOrder");
   const TripCost = require("../models/TripCost");
   const { Op } = require("sequelize");
 
-  const runningOrders = await TransportOrder.findAll({
-    where: {
-      status: "running",
-      departDate: {
-        [Op.gte]: `${month}-01`,
-      },
+  const statusCondition = includeCompleted
+    ? { [Op.in]: ["running", "completed"] }
+    : { [Op.eq]: "running" };
+
+  const whereClause = {
+    status: statusCondition,
+    departDate: {
+      [Op.gte]: `${month}-01`,
+      [Op.lte]: `${month}-31`,
     },
+  };
+
+  if (vehicleId !== null) {
+    whereClause.vehicleId = vehicleId;
+  }
+
+  const orders = await TransportOrder.findAll({
+    where: whereClause,
     include: [
       { model: Vehicle, as: "vehicle" },
       { model: Driver, as: "driver" },
@@ -260,20 +276,47 @@ async function recalculateAllRunningOrders(newFuelPrice, month) {
   });
 
   const results = [];
-  for (const order of runningOrders) {
-    const costPrice = await getCostPriceByMonth(
+  for (const order of orders) {
+    let costPrice = await getCostPriceByMonth(
       getMonthFromDate(order.departDate),
     );
-    costPrice.fuelPrice = newFuelPrice;
+
+    if (costPriceOverrides) {
+      costPrice = { ...costPrice.toJSON(), ...costPriceOverrides };
+    }
+
+    let existingEstimate = null;
+    const existingTripCost = await TripCost.findOne({
+      where: { orderId: order.id },
+    });
+    if (existingTripCost && existingTripCost.estimatedTotalCost > 0) {
+      existingEstimate = {
+        estimated: {
+          fuelCost: existingTripCost.estimatedFuelCost,
+          driverSalary: existingTripCost.estimatedDriverSalary,
+          tollCost: existingTripCost.estimatedTollCost,
+          depreciationCost: existingTripCost.estimatedDepreciationCost,
+          insuranceCost: existingTripCost.estimatedInsuranceCost,
+          totalCost: existingTripCost.estimatedTotalCost,
+          grossProfit: existingTripCost.estimatedGrossProfit,
+          profitRate: existingTripCost.estimatedProfitRate,
+          fuelPriceUsed: existingTripCost.estimatedFuelPrice,
+        },
+        breakEvenFreight: existingTripCost.breakEvenFreight,
+        suggestedFreight: existingTripCost.suggestedFreight,
+        isBelowBreakEven: existingTripCost.isBelowBreakEven,
+      };
+    }
 
     const costData = await calculateTripCost(
       order,
       order.vehicle,
       order.driver,
       costPrice,
+      existingEstimate,
     );
 
-    let tripCost = await TripCost.findOne({ where: { orderId: order.id } });
+    let tripCost = existingTripCost;
     if (tripCost) {
       await tripCost.update(costData);
     } else {
@@ -284,11 +327,20 @@ async function recalculateAllRunningOrders(newFuelPrice, month) {
     results.push({
       orderId: order.id,
       orderNo: order.orderNo,
+      status: order.status,
       ...costData,
     });
   }
 
   return results;
+}
+
+async function recalculateAllRunningOrders(newFuelPrice, month) {
+  return await recalculateOrdersByCriteria({
+    month,
+    includeCompleted: false,
+    costPriceOverrides: { fuelPrice: newFuelPrice },
+  });
 }
 
 module.exports = {
@@ -298,4 +350,5 @@ module.exports = {
   getCostPriceByMonth,
   getMonthFromDate,
   recalculateAllRunningOrders,
+  recalculateOrdersByCriteria,
 };
