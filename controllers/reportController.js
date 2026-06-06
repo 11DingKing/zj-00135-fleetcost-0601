@@ -3,12 +3,9 @@ const TripCost = require("../models/TripCost");
 const Vehicle = require("../models/Vehicle");
 const Driver = require("../models/Driver");
 const CostPrice = require("../models/CostPrice");
-const { Op, fn, col, literal } = require("sequelize");
+const { Op } = require("sequelize");
 const moment = require("moment");
-const {
-  getValidMileage,
-  MIN_VALID_MILEAGE,
-} = require("../utils/costCalculator");
+const { getValidMileage } = require("../utils/costCalculator");
 
 function parseRouteSegments(routeStr) {
   if (!routeStr) return [];
@@ -17,37 +14,6 @@ function parseRouteSegments(routeStr) {
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
   return segments;
-}
-
-function isMultiRoute(routeStr) {
-  const segments = parseRouteSegments(routeStr);
-  return segments.length > 1;
-}
-
-function calculateRouteAllocation(order, routeSegment) {
-  const routeStr = order.route;
-  const segments = parseRouteSegments(routeStr);
-
-  if (segments.length <= 1) {
-    return {
-      mileageRatio: 1,
-      costRatio: 1,
-      isPrimary: routeStr === routeSegment,
-    };
-  }
-
-  const segmentMileages = segments.map(() => 1 / segments.length);
-
-  const segmentIndex = segments.indexOf(routeSegment);
-  if (segmentIndex === -1) {
-    return { mileageRatio: 0, costRatio: 0, isPrimary: false };
-  }
-
-  return {
-    mileageRatio: segmentMileages[segmentIndex],
-    costRatio: segmentMileages[segmentIndex],
-    isPrimary: segmentIndex === 0,
-  };
 }
 
 async function getOrdersByMonth(month) {
@@ -123,61 +89,37 @@ function aggregateCosts(orders) {
     if (tc.isBelowBreakEven) result.belowBreakEvenCount++;
   });
 
-  result.avgCostPerKm =
-    result.validMileage > 0 ? result.totalCost / result.validMileage : 0;
+  result.avgCostPerKm = result.validMileage > 0 ? result.totalCost / result.validMileage : 0;
   result.avgProfitRate =
-    result.totalFreight > 0
-      ? (result.totalProfit / result.totalFreight) * 100
-      : 0;
+    result.totalFreight > 0 ? (result.totalProfit / result.totalFreight) * 100 : 0;
 
   result.costStructure = {
-    fuelCost:
-      result.totalCost > 0
-        ? (result.totalFuelCost / result.totalCost) * 100
-        : 0,
-    driverSalary:
-      result.totalCost > 0
-        ? (result.totalDriverSalary / result.totalCost) * 100
-        : 0,
-    tollCost:
-      result.totalCost > 0
-        ? (result.totalTollCost / result.totalCost) * 100
-        : 0,
+    fuelCost: result.totalCost > 0 ? (result.totalFuelCost / result.totalCost) * 100 : 0,
+    driverSalary: result.totalCost > 0 ? (result.totalDriverSalary / result.totalCost) * 100 : 0,
+    tollCost: result.totalCost > 0 ? (result.totalTollCost / result.totalCost) * 100 : 0,
     depreciationCost:
-      result.totalCost > 0
-        ? (result.totalDepreciationCost / result.totalCost) * 100
-        : 0,
-    insuranceCost:
-      result.totalCost > 0
-        ? (result.totalInsuranceCost / result.totalCost) * 100
-        : 0,
+      result.totalCost > 0 ? (result.totalDepreciationCost / result.totalCost) * 100 : 0,
+    insuranceCost: result.totalCost > 0 ? (result.totalInsuranceCost / result.totalCost) * 100 : 0,
   };
 
   if (result.ordersWithEstimate > 0) {
     result.avgProfitDeviation =
-      Math.round(
-        (result.totalProfitDeviation / result.ordersWithEstimate) * 100,
-      ) / 100;
+      Math.round((result.totalProfitDeviation / result.ordersWithEstimate) * 100) / 100;
     result.avgEstimatedProfit =
-      Math.round(
-        (result.totalEstimatedProfit / result.ordersWithEstimate) * 100,
-      ) / 100;
+      Math.round((result.totalEstimatedProfit / result.ordersWithEstimate) * 100) / 100;
     result.avgActualProfit =
       result.ordersWithEstimate > 0
-        ? Math.round((result.totalProfit / result.ordersWithEstimate) * 100) /
-          100
+        ? Math.round((result.totalProfit / result.ordersWithEstimate) * 100) / 100
         : 0;
     result.avgProfitDeviationRate =
       result.totalEstimatedProfit !== 0
         ? Math.round(
-            (result.totalProfitDeviation /
-              Math.abs(result.totalEstimatedProfit)) *
-              10000,
+            (result.totalProfitDeviation / Math.abs(result.totalEstimatedProfit)) * 10000
           ) / 100
         : 0;
     result.profitDeviationAnalysis = getDeviationAnalysis(
       result.totalProfitDeviation,
-      result.avgProfitDeviationRate,
+      result.avgProfitDeviationRate
     );
   }
 
@@ -189,23 +131,14 @@ function getDeviationAnalysis(totalDeviation, deviationRate) {
     return {
       direction: "超预期盈利",
       description: `实际毛利比预估高出 ${Math.abs(totalDeviation).toFixed(2)} 元，偏差率 ${Math.abs(deviationRate).toFixed(2)}%`,
-      level:
-        deviationRate > 20
-          ? "大幅超预期"
-          : deviationRate > 10
-            ? "小幅超预期"
-            : "符合预期",
+      level: deviationRate > 20 ? "大幅超预期" : deviationRate > 10 ? "小幅超预期" : "符合预期",
     };
   } else if (totalDeviation < 0) {
     return {
       direction: "低于预期",
       description: `实际毛利比预估少了 ${Math.abs(totalDeviation).toFixed(2)} 元，偏差率 ${Math.abs(deviationRate).toFixed(2)}%`,
       level:
-        deviationRate < -20
-          ? "大幅低于预期"
-          : deviationRate < -10
-            ? "小幅低于预期"
-            : "符合预期",
+        deviationRate < -20 ? "大幅低于预期" : deviationRate < -10 ? "小幅低于预期" : "符合预期",
     };
   }
   return {
@@ -246,9 +179,7 @@ exports.getMonthlySummary = async (req, res) => {
     const orders = await getOrdersByMonth(reportMonth);
     const summary = aggregateCosts(orders);
 
-    const prevMonth = moment(reportMonth)
-      .subtract(1, "month")
-      .format("YYYY-MM");
+    const prevMonth = moment(reportMonth).subtract(1, "month").format("YYYY-MM");
     const prevOrders = await getOrdersByMonth(prevMonth);
     const prevSummary = aggregateCosts(prevOrders);
 
@@ -261,8 +192,7 @@ exports.getMonthlySummary = async (req, res) => {
     if (fuelPrices.length >= 2) {
       const prevPrice = parseFloat(fuelPrices[0].fuelPrice);
       const currPrice = parseFloat(fuelPrices[1].fuelPrice);
-      fuelPriceMom =
-        prevPrice > 0 ? ((currPrice - prevPrice) / prevPrice) * 100 : 0;
+      fuelPriceMom = prevPrice > 0 ? ((currPrice - prevPrice) / prevPrice) * 100 : 0;
     }
 
     const costItemsRanking = [
@@ -307,24 +237,21 @@ exports.getMonthlySummary = async (req, res) => {
           totalOrdersChange:
             prevSummary.totalOrders > 0
               ? (
-                  ((summary.totalOrders - prevSummary.totalOrders) /
-                    prevSummary.totalOrders) *
+                  ((summary.totalOrders - prevSummary.totalOrders) / prevSummary.totalOrders) *
                   100
                 ).toFixed(2) + "%"
               : "-",
           totalProfitChange:
             prevSummary.totalProfit > 0
               ? (
-                  ((summary.totalProfit - prevSummary.totalProfit) /
-                    prevSummary.totalProfit) *
+                  ((summary.totalProfit - prevSummary.totalProfit) / prevSummary.totalProfit) *
                   100
                 ).toFixed(2) + "%"
               : "-",
           costPerKmChange:
             prevSummary.avgCostPerKm > 0
               ? (
-                  ((summary.avgCostPerKm - prevSummary.avgCostPerKm) /
-                    prevSummary.avgCostPerKm) *
+                  ((summary.avgCostPerKm - prevSummary.avgCostPerKm) / prevSummary.avgCostPerKm) *
                   100
                 ).toFixed(2) + "%"
               : "-",
@@ -332,11 +259,9 @@ exports.getMonthlySummary = async (req, res) => {
         profitDeviation:
           summary.ordersWithEstimate > 0
             ? {
-                totalEstimatedProfit:
-                  Math.round(summary.totalEstimatedProfit * 100) / 100,
+                totalEstimatedProfit: Math.round(summary.totalEstimatedProfit * 100) / 100,
                 totalActualProfit: Math.round(summary.totalProfit * 100) / 100,
-                totalProfitDeviation:
-                  Math.round(summary.totalProfitDeviation * 100) / 100,
+                totalProfitDeviation: Math.round(summary.totalProfitDeviation * 100) / 100,
                 avgProfitDeviation: summary.avgProfitDeviation,
                 avgProfitDeviationRate: summary.avgProfitDeviationRate,
                 analysis: summary.profitDeviationAnalysis,
@@ -377,7 +302,7 @@ exports.getProfitDeviationReport = async (req, res) => {
           ? Math.round(
               (overEstimated.reduce((sum, o) => sum + o.profitDeviation, 0) /
                 overEstimated.length) *
-                100,
+                100
             ) / 100
           : 0,
       avgUnderDeviation:
@@ -385,17 +310,13 @@ exports.getProfitDeviationReport = async (req, res) => {
           ? Math.round(
               (underEstimated.reduce((sum, o) => sum + o.profitDeviation, 0) /
                 underEstimated.length) *
-                100,
+                100
             ) / 100
           : 0,
       maxOverDeviation:
-        overEstimated.length > 0
-          ? Math.max(...overEstimated.map((o) => o.profitDeviation))
-          : 0,
+        overEstimated.length > 0 ? Math.max(...overEstimated.map((o) => o.profitDeviation)) : 0,
       maxUnderDeviation:
-        underEstimated.length > 0
-          ? Math.min(...underEstimated.map((o) => o.profitDeviation))
-          : 0,
+        underEstimated.length > 0 ? Math.min(...underEstimated.map((o) => o.profitDeviation)) : 0,
     };
 
     res.json({
@@ -406,11 +327,9 @@ exports.getProfitDeviationReport = async (req, res) => {
         overview:
           summary.ordersWithEstimate > 0
             ? {
-                totalEstimatedProfit:
-                  Math.round(summary.totalEstimatedProfit * 100) / 100,
+                totalEstimatedProfit: Math.round(summary.totalEstimatedProfit * 100) / 100,
                 totalActualProfit: Math.round(summary.totalProfit * 100) / 100,
-                totalProfitDeviation:
-                  Math.round(summary.totalProfitDeviation * 100) / 100,
+                totalProfitDeviation: Math.round(summary.totalProfitDeviation * 100) / 100,
                 avgProfitDeviation: summary.avgProfitDeviation,
                 avgProfitDeviationRate: summary.avgProfitDeviationRate,
                 analysis: summary.profitDeviationAnalysis,
@@ -482,13 +401,9 @@ exports.getVehicleReport = async (req, res) => {
       totalProfit: Math.round(v.totalProfit * 100) / 100,
       totalFuelCost: Math.round(v.totalFuelCost * 100) / 100,
       avgCostPerKm:
-        v.validMileage > 0
-          ? Math.round((v.totalCost / v.validMileage) * 10000) / 10000
-          : 0,
+        v.validMileage > 0 ? Math.round((v.totalCost / v.validMileage) * 10000) / 10000 : 0,
       profitRate:
-        v.totalFreight > 0
-          ? Math.round((v.totalProfit / v.totalFreight) * 10000) / 100
-          : 0,
+        v.totalFreight > 0 ? Math.round((v.totalProfit / v.totalFreight) * 10000) / 100 : 0,
       lossCount: v.lossCount,
       zeroMileageCount: v.zeroMileageCount,
       isLoss: v.totalProfit < 0,
@@ -582,17 +497,11 @@ exports.getDriverReport = async (req, res) => {
       totalProfit: Math.round(d.totalProfit * 100) / 100,
       totalDriverSalary: Math.round(d.totalDriverSalary * 100) / 100,
       avgCostPerKm:
-        d.validMileage > 0
-          ? Math.round((d.totalCost / d.validMileage) * 10000) / 10000
-          : 0,
+        d.validMileage > 0 ? Math.round((d.totalCost / d.validMileage) * 10000) / 10000 : 0,
       avgProfitPerTrip:
-        d.orders.length > 0
-          ? Math.round((d.totalProfit / d.orders.length) * 100) / 100
-          : 0,
+        d.orders.length > 0 ? Math.round((d.totalProfit / d.orders.length) * 100) / 100 : 0,
       profitRate:
-        d.totalFreight > 0
-          ? Math.round((d.totalProfit / d.totalFreight) * 10000) / 100
-          : 0,
+        d.totalFreight > 0 ? Math.round((d.totalProfit / d.totalFreight) * 10000) / 100 : 0,
       lossCount: d.lossCount,
       zeroMileageCount: d.zeroMileageCount,
     }));
@@ -624,7 +533,7 @@ exports.getRouteReport = async (req, res) => {
     const routeMap = {};
     const processedOrderIds = new Set();
 
-    function initRouteEntry(routeKey, order) {
+    const initRouteEntry = (routeKey, _order) => {
       if (!routeMap[routeKey]) {
         const parts = routeKey.split("-");
         routeMap[routeKey] = {
@@ -642,7 +551,7 @@ exports.getRouteReport = async (req, res) => {
           crossRouteCount: 0,
         };
       }
-    }
+    };
 
     orders.forEach((order) => {
       const tc = order.tripCost;
@@ -660,7 +569,7 @@ exports.getRouteReport = async (req, res) => {
 
       if (segments.length > 1) {
         const segmentCount = segments.length;
-        segments.forEach((seg, idx) => {
+        segments.forEach((seg, _idx) => {
           initRouteEntry(seg, order);
           const ratio = 1 / segmentCount;
           const segMl = ml * ratio;
@@ -702,36 +611,22 @@ exports.getRouteReport = async (req, res) => {
       orderCount: r.orders.length,
       crossRouteCount: r.crossRouteCount,
       avgMileage:
-        r.orders.length > 0
-          ? Math.round((r.totalMileage / r.orders.length) * 100) / 100
-          : 0,
+        r.orders.length > 0 ? Math.round((r.totalMileage / r.orders.length) * 100) / 100 : 0,
       avgFreight:
-        r.orders.length > 0
-          ? Math.round((r.totalFreight / r.orders.length) * 100) / 100
-          : 0,
-      avgCost:
-        r.orders.length > 0
-          ? Math.round((r.totalCost / r.orders.length) * 100) / 100
-          : 0,
+        r.orders.length > 0 ? Math.round((r.totalFreight / r.orders.length) * 100) / 100 : 0,
+      avgCost: r.orders.length > 0 ? Math.round((r.totalCost / r.orders.length) * 100) / 100 : 0,
       totalMileage: Math.round(r.totalMileage * 100) / 100,
       validMileage: Math.round(r.validMileage * 100) / 100,
       totalFreight: Math.round(r.totalFreight * 100) / 100,
       totalCost: Math.round(r.totalCost * 100) / 100,
       totalProfit: Math.round(r.totalProfit * 100) / 100,
       avgCostPerKm:
-        r.validMileage > 0
-          ? Math.round((r.totalCost / r.validMileage) * 10000) / 10000
-          : 0,
+        r.validMileage > 0 ? Math.round((r.totalCost / r.validMileage) * 10000) / 10000 : 0,
       profitRate:
-        r.totalFreight > 0
-          ? Math.round((r.totalProfit / r.totalFreight) * 10000) / 100
-          : 0,
+        r.totalFreight > 0 ? Math.round((r.totalProfit / r.totalFreight) * 10000) / 100 : 0,
       lossCount: r.lossCount,
       zeroMileageCount: r.zeroMileageCount,
-      lossRate:
-        r.orders.length > 0
-          ? Math.round((r.lossCount / r.orders.length) * 10000) / 100
-          : 0,
+      lossRate: r.orders.length > 0 ? Math.round((r.lossCount / r.orders.length) * 10000) / 100 : 0,
       isLoss: r.totalProfit < 0,
     }));
 
@@ -810,12 +705,9 @@ exports.getCostTrend = async (req, res) => {
       const curr = fuelTrend[i];
       const prev = fuelTrend[i - 1];
       if (curr.fuelPrice && prev.fuelPrice && prev.fuelPrice > 0) {
-        curr.momChange =
-          Math.round((curr.fuelPrice - prev.fuelPrice) * 100) / 100;
+        curr.momChange = Math.round((curr.fuelPrice - prev.fuelPrice) * 100) / 100;
         curr.momRate =
-          Math.round(
-            ((curr.fuelPrice - prev.fuelPrice) / prev.fuelPrice) * 10000,
-          ) / 100;
+          Math.round(((curr.fuelPrice - prev.fuelPrice) / prev.fuelPrice) * 10000) / 100;
       }
     }
 
@@ -938,8 +830,7 @@ exports.getDashboard = async (req, res) => {
           lossCount: summary.lossCount,
           lossRate:
             summary.totalOrders > 0
-              ? Math.round((summary.lossCount / summary.totalOrders) * 10000) /
-                100
+              ? Math.round((summary.lossCount / summary.totalOrders) * 10000) / 100
               : 0,
         },
         topCostItem: costDetails[0],

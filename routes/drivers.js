@@ -1,11 +1,11 @@
-const express = require('express');
+const express = require("express");
 const router = express.Router();
-const driverController = require('../controllers/driverController');
+const driverController = require("../controllers/driverController");
 
-router.get('/', driverController.getAllDrivers);
-router.get('/:id', driverController.getDriverById);
-router.post('/', driverController.createDriver);
-router.put('/:id', driverController.updateDriver);
-router.delete('/:id', driverController.deleteDriver);
+router.get("/", driverController.getAllDrivers);
+router.get("/:id", driverController.getDriverById);
+router.post("/", driverController.createDriver);
+router.put("/:id", driverController.updateDriver);
+router.delete("/:id", driverController.deleteDriver);
 
 module.exports = router;

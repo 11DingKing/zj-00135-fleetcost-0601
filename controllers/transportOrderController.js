@@ -2,11 +2,7 @@ const TransportOrder = require("../models/TransportOrder");
 const TripCost = require("../models/TripCost");
 const Vehicle = require("../models/Vehicle");
 const Driver = require("../models/Driver");
-const {
-  calculateTripCost,
-  estimateTripCost,
-  getMonthFromDate,
-} = require("../utils/costCalculator");
+const { calculateTripCost, estimateTripCost } = require("../utils/costCalculator");
 const { Op } = require("sequelize");
 const moment = require("moment");
 
@@ -64,8 +60,7 @@ exports.getAllOrders = async (req, res) => {
         {
           model: TripCost,
           as: "tripCost",
-          where:
-            Object.keys(tripCostWhere).length > 0 ? tripCostWhere : undefined,
+          where: Object.keys(tripCostWhere).length > 0 ? tripCostWhere : undefined,
         },
       ],
       order: [["id", "DESC"]],
@@ -211,13 +206,7 @@ exports.createOrder = async (req, res) => {
       remarks: remarks || "",
     });
 
-    const costData = await calculateTripCost(
-      order,
-      vehicle,
-      driver,
-      null,
-      estimateData,
-    );
+    const costData = await calculateTripCost(order, vehicle, driver, null, estimateData);
     costData.orderId = order.id;
     await TripCost.create(costData);
 
@@ -284,8 +273,7 @@ exports.updateOrder = async (req, res) => {
     const newCargoWeight = cargoWeight || order.cargoWeight;
     const newFreight = freight || order.freight;
     const newDepartDate = departDate || order.departDate;
-    const newArriveDate =
-      arriveDate !== undefined ? arriveDate : order.arriveDate;
+    const newArriveDate = arriveDate !== undefined ? arriveDate : order.arriveDate;
 
     let newStatus = status || order.status;
     if (newArriveDate && newStatus === "running") {
@@ -318,13 +306,7 @@ exports.updateOrder = async (req, res) => {
       expectedProfitRate,
     });
 
-    const costData = await calculateTripCost(
-      order,
-      vehicle,
-      driver,
-      null,
-      estimateData,
-    );
+    const costData = await calculateTripCost(order, vehicle, driver, null, estimateData);
 
     let tripCost = await TripCost.findOne({ where: { orderId: order.id } });
     if (tripCost) {
@@ -344,9 +326,7 @@ exports.updateOrder = async (req, res) => {
 
     res.json({
       code: 200,
-      message: estimateData.isBelowBreakEven
-        ? "更新成功，但运费低于保本线，请谨慎"
-        : "更新成功",
+      message: estimateData.isBelowBreakEven ? "更新成功，但运费低于保本线，请谨慎" : "更新成功",
       data: result,
       estimate: estimateData,
     });
@@ -422,7 +402,7 @@ exports.completeOrder = async (req, res) => {
       order.vehicle,
       order.driver,
       null,
-      existingEstimate,
+      existingEstimate
     );
 
     let tripCost = await TripCost.findOne({ where: { orderId: order.id } });
@@ -509,7 +489,7 @@ exports.recalculateCost = async (req, res) => {
       order.vehicle,
       order.driver,
       null,
-      existingEstimate,
+      existingEstimate
     );
 
     let tripCost = await TripCost.findOne({ where: { orderId: order.id } });

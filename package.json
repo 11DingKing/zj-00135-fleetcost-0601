@@ -6,7 +6,15 @@
   "scripts": {
     "start": "node app.js",
     "dev": "nodemon app.js",
-    "seed": "node seeders/seed.js"
+    "seed": "node seeders/seed.js",
+    "setup": "npm install && npm run seed",
+    "lint": "eslint \"**/*.js\"",
+    "lint:fix": "eslint \"**/*.js\" --fix",
+    "format": "prettier --write \"**/*.{js,json,md}\"",
+    "format:check": "prettier --check \"**/*.{js,json,md}\"",
+    "verify": "npm run format:check && npm run lint",
+    "test:start": "node -e \"const { spawn } = require('child_process'); const s = spawn('node', ['app.js'], { stdio: 'pipe' }); let ok = false; s.stdout.on('data', (d) => { if (d.toString().includes('服务已启动')) { ok = true; s.kill(); process.exit(0); } }); s.stderr.on('data', (d) => process.stderr.write(d)); setTimeout(() => { s.kill(); process.exit(ok ? 0 : 1); }, 10000);\"",
+    "prepare": "husky"
   },
   "dependencies": {
     "axios": "^1.17.0",
@@ -17,6 +25,20 @@
     "sqlite3": "^5.1.6"
   },
   "devDependencies": {
-    "nodemon": "^3.0.2"
+    "eslint": "^8.57.0",
+    "eslint-config-prettier": "^9.1.0",
+    "husky": "^9.1.6",
+    "lint-staged": "^15.2.10",
+    "nodemon": "^3.0.2",
+    "prettier": "^3.3.3"
+  },
+  "lint-staged": {
+    "*.js": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md}": [
+      "prettier --write"
+    ]
   }
 }

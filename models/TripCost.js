@@ -180,7 +180,7 @@ const TripCost = sequelize.define(
   {
     tableName: "trip_costs",
     timestamps: true,
-  },
+  }
 );
 
 TripCost.belongsTo(TransportOrder, { foreignKey: "orderId", as: "order" });

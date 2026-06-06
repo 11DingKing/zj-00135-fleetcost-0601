@@ -1,0 +1,12 @@
+node_modules
+dist
+build
+coverage
+*.log
+*.pid
+*.min.js
+*.min.css
+database.sqlite
+*.db
+*.db-journal
+data/

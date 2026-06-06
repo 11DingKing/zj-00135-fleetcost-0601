@@ -62,13 +62,8 @@ exports.getVehicleById = async (req, res) => {
 
 exports.createVehicle = async (req, res) => {
   try {
-    const {
-      plateNumber,
-      vehicleType,
-      fuelConsumption,
-      monthlyInsurance,
-      monthlyDepreciation,
-    } = req.body;
+    const { plateNumber, vehicleType, fuelConsumption, monthlyInsurance, monthlyDepreciation } =
+      req.body;
 
     if (!plateNumber || !vehicleType || !fuelConsumption) {
       return res.status(400).json({
@@ -144,17 +139,11 @@ exports.updateVehicle = async (req, res) => {
     const oldMonthlyDepreciation = parseFloat(vehicle.monthlyDepreciation);
 
     const newFuelConsumption =
-      fuelConsumption !== undefined
-        ? parseFloat(fuelConsumption)
-        : oldFuelConsumption;
+      fuelConsumption !== undefined ? parseFloat(fuelConsumption) : oldFuelConsumption;
     const newMonthlyInsurance =
-      monthlyInsurance !== undefined
-        ? parseFloat(monthlyInsurance)
-        : oldMonthlyInsurance;
+      monthlyInsurance !== undefined ? parseFloat(monthlyInsurance) : oldMonthlyInsurance;
     const newMonthlyDepreciation =
-      monthlyDepreciation !== undefined
-        ? parseFloat(monthlyDepreciation)
-        : oldMonthlyDepreciation;
+      monthlyDepreciation !== undefined ? parseFloat(monthlyDepreciation) : oldMonthlyDepreciation;
 
     const costParamsChanged =
       newFuelConsumption !== oldFuelConsumption ||
@@ -164,18 +153,11 @@ exports.updateVehicle = async (req, res) => {
     await vehicle.update({
       plateNumber: plateNumber || vehicle.plateNumber,
       vehicleType: vehicleType || vehicle.vehicleType,
-      fuelConsumption:
-        fuelConsumption !== undefined
-          ? fuelConsumption
-          : vehicle.fuelConsumption,
+      fuelConsumption: fuelConsumption !== undefined ? fuelConsumption : vehicle.fuelConsumption,
       monthlyInsurance:
-        monthlyInsurance !== undefined
-          ? monthlyInsurance
-          : vehicle.monthlyInsurance,
+        monthlyInsurance !== undefined ? monthlyInsurance : vehicle.monthlyInsurance,
       monthlyDepreciation:
-        monthlyDepreciation !== undefined
-          ? monthlyDepreciation
-          : vehicle.monthlyDepreciation,
+        monthlyDepreciation !== undefined ? monthlyDepreciation : vehicle.monthlyDepreciation,
       status: status !== undefined ? status : vehicle.status,
     });
 
@@ -197,8 +179,7 @@ exports.updateVehicle = async (req, res) => {
         costParamsChanged,
         fuelConsumptionChanged: newFuelConsumption !== oldFuelConsumption,
         monthlyInsuranceChanged: newMonthlyInsurance !== oldMonthlyInsurance,
-        monthlyDepreciationChanged:
-          newMonthlyDepreciation !== oldMonthlyDepreciation,
+        monthlyDepreciationChanged: newMonthlyDepreciation !== oldMonthlyDepreciation,
         recalculatedOrders: recalculateResult ? recalculateResult.length : 0,
         recalculateDetails: recalculateResult,
       },

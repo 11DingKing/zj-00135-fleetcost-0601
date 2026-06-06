@@ -1,9 +1,5 @@
 const CostPrice = require("../models/CostPrice");
-const {
-  recalculateAllRunningOrders,
-  recalculateOrdersByCriteria,
-} = require("../utils/costCalculator");
-const moment = require("moment");
+const { recalculateOrdersByCriteria } = require("../utils/costCalculator");
 
 exports.getAllCostPrices = async (req, res) => {
   try {
@@ -144,10 +140,8 @@ exports.updateCostPrice = async (req, res) => {
 
     const oldFuelPrice = parseFloat(costPrice.fuelPrice);
     const oldTollRate = parseFloat(costPrice.tollRate);
-    const newFuelPrice =
-      fuelPrice !== undefined ? parseFloat(fuelPrice) : oldFuelPrice;
-    const newTollRate =
-      tollRate !== undefined ? parseFloat(tollRate) : oldTollRate;
+    const newFuelPrice = fuelPrice !== undefined ? parseFloat(fuelPrice) : oldFuelPrice;
+    const newTollRate = tollRate !== undefined ? parseFloat(tollRate) : oldTollRate;
 
     const fuelPriceChanged = newFuelPrice !== oldFuelPrice;
     const tollRateChanged = newTollRate !== oldTollRate;
@@ -194,12 +188,7 @@ exports.updateCostPrice = async (req, res) => {
 
 exports.adjustFuelPrice = async (req, res) => {
   try {
-    const {
-      month,
-      newFuelPrice,
-      recalculateUnsettled = true,
-      includeCompleted = true,
-    } = req.body;
+    const { month, newFuelPrice, recalculateUnsettled = true, includeCompleted = true } = req.body;
 
     if (!month || !newFuelPrice) {
       return res.status(400).json({
@@ -245,14 +234,9 @@ exports.adjustFuelPrice = async (req, res) => {
         month,
         oldFuelPrice,
         newFuelPrice: parseFloat(newFuelPrice),
-        priceChange: oldFuelPrice
-          ? parseFloat(newFuelPrice) - oldFuelPrice
-          : null,
+        priceChange: oldFuelPrice ? parseFloat(newFuelPrice) - oldFuelPrice : null,
         priceChangeRate: oldFuelPrice
-          ? (
-              ((parseFloat(newFuelPrice) - oldFuelPrice) / oldFuelPrice) *
-              100
-            ).toFixed(2) + "%"
+          ? (((parseFloat(newFuelPrice) - oldFuelPrice) / oldFuelPrice) * 100).toFixed(2) + "%"
           : null,
         includeCompleted,
         recalculatedOrders: recalculateResult ? recalculateResult.length : 0,
@@ -278,12 +262,9 @@ exports.getFuelPriceTrend = async (req, res) => {
 
     const trend = costPrices.reverse().map((item, index, arr) => {
       const prev = index > 0 ? arr[index - 1] : null;
-      const momChange = prev
-        ? parseFloat(item.fuelPrice) - parseFloat(prev.fuelPrice)
-        : 0;
+      const momChange = prev ? parseFloat(item.fuelPrice) - parseFloat(prev.fuelPrice) : 0;
       const momRate = prev
-        ? ((parseFloat(item.fuelPrice) - parseFloat(prev.fuelPrice)) /
-            parseFloat(prev.fuelPrice)) *
+        ? ((parseFloat(item.fuelPrice) - parseFloat(prev.fuelPrice)) / parseFloat(prev.fuelPrice)) *
           100
         : 0;
 

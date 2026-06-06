@@ -28,14 +28,7 @@ function getMonthFromDate(dateStr) {
   return moment(dateStr).format("YYYY-MM");
 }
 
-function calculateCostComponents(
-  mileage,
-  vehicle,
-  driver,
-  costPrice,
-  departDate,
-  arriveDate,
-) {
+function calculateCostComponents(mileage, vehicle, driver, costPrice, departDate, arriveDate) {
   const ml = parseFloat(mileage);
   const fuelConsumption = parseFloat(vehicle.fuelConsumption);
   const fuelPrice = parseFloat(costPrice.fuelPrice);
@@ -64,12 +57,7 @@ function calculateCostComponents(
   const otherCost = 0;
 
   const totalCost =
-    fuelCost +
-    driverSalary +
-    tollCost +
-    depreciationCost +
-    insuranceCost +
-    otherCost;
+    fuelCost + driverSalary + tollCost + depreciationCost + insuranceCost + otherCost;
 
   const validMl = getValidMileage(ml);
 
@@ -81,8 +69,7 @@ function calculateCostComponents(
     insuranceCost: Math.round(insuranceCost * 100) / 100,
     otherCost: 0,
     totalCost: Math.round(totalCost * 100) / 100,
-    costPerKm:
-      validMl > 0 ? Math.round((totalCost / validMl) * 10000) / 10000 : 0,
+    costPerKm: validMl > 0 ? Math.round((totalCost / validMl) * 10000) / 10000 : 0,
     fuelPriceUsed: fuelPrice,
     isValidMileage: validMl > 0,
   };
@@ -93,7 +80,6 @@ async function estimateTripCost(params) {
     vehicleId,
     driverId,
     mileage,
-    cargoWeight,
     freight,
     departDate,
     arriveDate,
@@ -119,7 +105,7 @@ async function estimateTripCost(params) {
     driver,
     costPrice,
     departDate,
-    arriveDate,
+    arriveDate
   );
 
   const estimatedTotalCost = costComponents.totalCost;
@@ -129,15 +115,10 @@ async function estimateTripCost(params) {
 
   const actualFreight = parseFloat(freight) || 0;
   const estimatedGrossProfit =
-    actualFreight > 0
-      ? Math.round((actualFreight - estimatedTotalCost) * 100) / 100
-      : 0;
+    actualFreight > 0 ? Math.round((actualFreight - estimatedTotalCost) * 100) / 100 : 0;
   const estimatedProfitRate =
-    actualFreight > 0
-      ? Math.round((estimatedGrossProfit / actualFreight) * 10000) / 100
-      : 0;
-  const isBelowBreakEven =
-    actualFreight > 0 && actualFreight < breakEvenFreight;
+    actualFreight > 0 ? Math.round((estimatedGrossProfit / actualFreight) * 10000) / 100 : 0;
+  const isBelowBreakEven = actualFreight > 0 && actualFreight < breakEvenFreight;
   const isEstimatedLoss = actualFreight > 0 && estimatedGrossProfit < 0;
 
   const warning = isBelowBreakEven
@@ -180,13 +161,7 @@ async function estimateTripCost(params) {
   };
 }
 
-async function calculateTripCost(
-  order,
-  vehicle,
-  driver,
-  costPrice,
-  estimatedData = null,
-) {
+async function calculateTripCost(order, vehicle, driver, costPrice, estimatedData = null) {
   const mileage = parseFloat(order.mileage);
   const freight = parseFloat(order.freight);
 
@@ -199,7 +174,7 @@ async function calculateTripCost(
     driver,
     cp,
     order.departDate,
-    order.arriveDate,
+    order.arriveDate
   );
 
   const totalCost = costComponents.totalCost;
@@ -240,9 +215,7 @@ async function calculateTripCost(
     const profitDeviation = result.grossProfit - result.estimatedGrossProfit;
     const profitDeviationRate =
       result.estimatedGrossProfit !== 0
-        ? Math.round(
-            (profitDeviation / Math.abs(result.estimatedGrossProfit)) * 10000,
-          ) / 100
+        ? Math.round((profitDeviation / Math.abs(result.estimatedGrossProfit)) * 10000) / 100
         : 0;
 
     result.profitDeviation = Math.round(profitDeviation * 100) / 100;
@@ -288,9 +261,7 @@ async function recalculateOrdersByCriteria({
 
   const results = [];
   for (const order of orders) {
-    let costPrice = await getCostPriceByMonth(
-      getMonthFromDate(order.departDate),
-    );
+    let costPrice = await getCostPriceByMonth(getMonthFromDate(order.departDate));
 
     if (costPriceOverrides) {
       costPrice = { ...costPrice.toJSON(), ...costPriceOverrides };
@@ -324,7 +295,7 @@ async function recalculateOrdersByCriteria({
       order.vehicle,
       order.driver,
       costPrice,
-      existingEstimate,
+      existingEstimate
     );
 
     let tripCost = existingTripCost;
