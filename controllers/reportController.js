@@ -5,6 +5,50 @@ const Driver = require("../models/Driver");
 const CostPrice = require("../models/CostPrice");
 const { Op, fn, col, literal } = require("sequelize");
 const moment = require("moment");
+const {
+  getValidMileage,
+  MIN_VALID_MILEAGE,
+} = require("../utils/costCalculator");
+
+function parseRouteSegments(routeStr) {
+  if (!routeStr) return [];
+  const segments = routeStr
+    .split(/[,，;；]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  return segments;
+}
+
+function isMultiRoute(routeStr) {
+  const segments = parseRouteSegments(routeStr);
+  return segments.length > 1;
+}
+
+function calculateRouteAllocation(order, routeSegment) {
+  const routeStr = order.route;
+  const segments = parseRouteSegments(routeStr);
+
+  if (segments.length <= 1) {
+    return {
+      mileageRatio: 1,
+      costRatio: 1,
+      isPrimary: routeStr === routeSegment,
+    };
+  }
+
+  const segmentMileages = segments.map(() => 1 / segments.length);
+
+  const segmentIndex = segments.indexOf(routeSegment);
+  if (segmentIndex === -1) {
+    return { mileageRatio: 0, costRatio: 0, isPrimary: false };
+  }
+
+  return {
+    mileageRatio: segmentMileages[segmentIndex],
+    costRatio: segmentMileages[segmentIndex],
+    isPrimary: segmentIndex === 0,
+  };
+}
 
 async function getOrdersByMonth(month) {
   const where = {};
@@ -30,6 +74,7 @@ function aggregateCosts(orders) {
   const result = {
     totalOrders: orders.length,
     totalMileage: 0,
+    validMileage: 0,
     totalFreight: 0,
     totalCost: 0,
     totalProfit: 0,
@@ -44,13 +89,18 @@ function aggregateCosts(orders) {
     totalProfitDeviation: 0,
     ordersWithEstimate: 0,
     belowBreakEvenCount: 0,
+    zeroMileageCount: 0,
   };
 
   orders.forEach((order) => {
     const tc = order.tripCost;
     if (!tc) return;
 
-    result.totalMileage += parseFloat(order.mileage);
+    const ml = parseFloat(order.mileage);
+    const validMl = getValidMileage(ml);
+
+    result.totalMileage += ml;
+    result.validMileage += validMl;
     result.totalFreight += parseFloat(order.freight);
     result.totalCost += parseFloat(tc.totalCost);
     result.totalProfit += parseFloat(tc.grossProfit);
@@ -60,6 +110,7 @@ function aggregateCosts(orders) {
     result.totalDepreciationCost += parseFloat(tc.depreciationCost);
     result.totalInsuranceCost += parseFloat(tc.insuranceCost);
 
+    if (validMl === 0) result.zeroMileageCount++;
     if (tc.isLoss) result.lossCount++;
 
     if (tc.estimatedTotalCost && tc.estimatedTotalCost > 0) {
@@ -73,7 +124,7 @@ function aggregateCosts(orders) {
   });
 
   result.avgCostPerKm =
-    result.totalMileage > 0 ? result.totalCost / result.totalMileage : 0;
+    result.validMileage > 0 ? result.totalCost / result.validMileage : 0;
   result.avgProfitRate =
     result.totalFreight > 0
       ? (result.totalProfit / result.totalFreight) * 100
@@ -394,21 +445,27 @@ exports.getVehicleReport = async (req, res) => {
           vehicle: order.vehicle,
           orders: [],
           totalMileage: 0,
+          validMileage: 0,
           totalFreight: 0,
           totalCost: 0,
           totalProfit: 0,
           totalFuelCost: 0,
           lossCount: 0,
+          zeroMileageCount: 0,
         };
       }
       vehicleMap[vid].orders.push(order);
       const tc = order.tripCost;
       if (tc) {
-        vehicleMap[vid].totalMileage += parseFloat(order.mileage);
+        const ml = parseFloat(order.mileage);
+        const validMl = getValidMileage(ml);
+        vehicleMap[vid].totalMileage += ml;
+        vehicleMap[vid].validMileage += validMl;
         vehicleMap[vid].totalFreight += parseFloat(order.freight);
         vehicleMap[vid].totalCost += parseFloat(tc.totalCost);
         vehicleMap[vid].totalProfit += parseFloat(tc.grossProfit);
         vehicleMap[vid].totalFuelCost += parseFloat(tc.fuelCost);
+        if (validMl === 0) vehicleMap[vid].zeroMileageCount++;
         if (tc.isLoss) vehicleMap[vid].lossCount++;
       }
     });
@@ -419,19 +476,21 @@ exports.getVehicleReport = async (req, res) => {
       vehicleType: v.vehicle.vehicleType,
       orderCount: v.orders.length,
       totalMileage: Math.round(v.totalMileage * 100) / 100,
+      validMileage: Math.round(v.validMileage * 100) / 100,
       totalFreight: Math.round(v.totalFreight * 100) / 100,
       totalCost: Math.round(v.totalCost * 100) / 100,
       totalProfit: Math.round(v.totalProfit * 100) / 100,
       totalFuelCost: Math.round(v.totalFuelCost * 100) / 100,
       avgCostPerKm:
-        v.totalMileage > 0
-          ? Math.round((v.totalCost / v.totalMileage) * 10000) / 10000
+        v.validMileage > 0
+          ? Math.round((v.totalCost / v.validMileage) * 10000) / 10000
           : 0,
       profitRate:
         v.totalFreight > 0
           ? Math.round((v.totalProfit / v.totalFreight) * 10000) / 100
           : 0,
       lossCount: v.lossCount,
+      zeroMileageCount: v.zeroMileageCount,
       isLoss: v.totalProfit < 0,
     }));
 
@@ -445,7 +504,7 @@ exports.getVehicleReport = async (req, res) => {
     }));
 
     const costPerKmRanking = [...vehicleList]
-      .filter((v) => v.totalMileage > 0)
+      .filter((v) => v.validMileage > 0)
       .sort((a, b) => a.avgCostPerKm - b.avgCostPerKm)
       .map((v, i) => ({
         rank: i + 1,
@@ -486,21 +545,27 @@ exports.getDriverReport = async (req, res) => {
           driver: order.driver,
           orders: [],
           totalMileage: 0,
+          validMileage: 0,
           totalFreight: 0,
           totalCost: 0,
           totalProfit: 0,
           totalDriverSalary: 0,
           lossCount: 0,
+          zeroMileageCount: 0,
         };
       }
       driverMap[did].orders.push(order);
       const tc = order.tripCost;
       if (tc) {
-        driverMap[did].totalMileage += parseFloat(order.mileage);
+        const ml = parseFloat(order.mileage);
+        const validMl = getValidMileage(ml);
+        driverMap[did].totalMileage += ml;
+        driverMap[did].validMileage += validMl;
         driverMap[did].totalFreight += parseFloat(order.freight);
         driverMap[did].totalCost += parseFloat(tc.totalCost);
         driverMap[did].totalProfit += parseFloat(tc.grossProfit);
         driverMap[did].totalDriverSalary += parseFloat(tc.driverSalary);
+        if (validMl === 0) driverMap[did].zeroMileageCount++;
         if (tc.isLoss) driverMap[did].lossCount++;
       }
     });
@@ -511,10 +576,15 @@ exports.getDriverReport = async (req, res) => {
       salaryType: d.driver.salaryType,
       orderCount: d.orders.length,
       totalMileage: Math.round(d.totalMileage * 100) / 100,
+      validMileage: Math.round(d.validMileage * 100) / 100,
       totalFreight: Math.round(d.totalFreight * 100) / 100,
       totalCost: Math.round(d.totalCost * 100) / 100,
       totalProfit: Math.round(d.totalProfit * 100) / 100,
       totalDriverSalary: Math.round(d.totalDriverSalary * 100) / 100,
+      avgCostPerKm:
+        d.validMileage > 0
+          ? Math.round((d.totalCost / d.validMileage) * 10000) / 10000
+          : 0,
       avgProfitPerTrip:
         d.orders.length > 0
           ? Math.round((d.totalProfit / d.orders.length) * 100) / 100
@@ -524,6 +594,7 @@ exports.getDriverReport = async (req, res) => {
           ? Math.round((d.totalProfit / d.totalFreight) * 10000) / 100
           : 0,
       lossCount: d.lossCount,
+      zeroMileageCount: d.zeroMileageCount,
     }));
 
     driverList.sort((a, b) => b.totalProfit - a.totalProfit);
@@ -551,30 +622,77 @@ exports.getRouteReport = async (req, res) => {
     const orders = await getOrdersByMonth(month);
 
     const routeMap = {};
-    orders.forEach((order) => {
-      const route = order.route;
-      if (!routeMap[route]) {
-        routeMap[route] = {
-          route,
-          startPoint: order.startPoint,
-          endPoint: order.endPoint,
+    const processedOrderIds = new Set();
+
+    function initRouteEntry(routeKey, order) {
+      if (!routeMap[routeKey]) {
+        const parts = routeKey.split("-");
+        routeMap[routeKey] = {
+          route: routeKey,
+          startPoint: parts[0] || "",
+          endPoint: parts[1] || "",
           orders: [],
           totalMileage: 0,
+          validMileage: 0,
           totalFreight: 0,
           totalCost: 0,
           totalProfit: 0,
           lossCount: 0,
+          zeroMileageCount: 0,
+          crossRouteCount: 0,
         };
       }
-      routeMap[route].orders.push(order);
+    }
+
+    orders.forEach((order) => {
       const tc = order.tripCost;
-      if (tc) {
-        routeMap[route].totalMileage += parseFloat(order.mileage);
-        routeMap[route].totalFreight += parseFloat(order.freight);
-        routeMap[route].totalCost += parseFloat(tc.totalCost);
-        routeMap[route].totalProfit += parseFloat(tc.grossProfit);
-        if (tc.isLoss) routeMap[route].lossCount++;
+      if (!tc) return;
+      if (processedOrderIds.has(order.id)) return;
+
+      const ml = parseFloat(order.mileage);
+      const validMl = getValidMileage(ml);
+      const freight = parseFloat(order.freight);
+      const cost = parseFloat(tc.totalCost);
+      const profit = parseFloat(tc.grossProfit);
+      const isLoss = tc.isLoss;
+
+      const segments = parseRouteSegments(order.route);
+
+      if (segments.length > 1) {
+        const segmentCount = segments.length;
+        segments.forEach((seg, idx) => {
+          initRouteEntry(seg, order);
+          const ratio = 1 / segmentCount;
+          const segMl = ml * ratio;
+          const segValidMl = validMl * ratio;
+          const segFreight = freight * ratio;
+          const segCost = cost * ratio;
+          const segProfit = profit * ratio;
+
+          routeMap[seg].orders.push(order);
+          routeMap[seg].totalMileage += segMl;
+          routeMap[seg].validMileage += segValidMl;
+          routeMap[seg].totalFreight += segFreight;
+          routeMap[seg].totalCost += segCost;
+          routeMap[seg].totalProfit += segProfit;
+          routeMap[seg].crossRouteCount++;
+          if (segValidMl === 0) routeMap[seg].zeroMileageCount++;
+          if (isLoss) routeMap[seg].lossCount++;
+        });
+      } else {
+        const routeKey = segments[0] || order.route;
+        initRouteEntry(routeKey, order);
+        routeMap[routeKey].orders.push(order);
+        routeMap[routeKey].totalMileage += ml;
+        routeMap[routeKey].validMileage += validMl;
+        routeMap[routeKey].totalFreight += freight;
+        routeMap[routeKey].totalCost += cost;
+        routeMap[routeKey].totalProfit += profit;
+        if (validMl === 0) routeMap[routeKey].zeroMileageCount++;
+        if (isLoss) routeMap[routeKey].lossCount++;
       }
+
+      processedOrderIds.add(order.id);
     });
 
     const routeList = Object.values(routeMap).map((r) => ({
@@ -582,6 +700,7 @@ exports.getRouteReport = async (req, res) => {
       startPoint: r.startPoint,
       endPoint: r.endPoint,
       orderCount: r.orders.length,
+      crossRouteCount: r.crossRouteCount,
       avgMileage:
         r.orders.length > 0
           ? Math.round((r.totalMileage / r.orders.length) * 100) / 100
@@ -595,18 +714,20 @@ exports.getRouteReport = async (req, res) => {
           ? Math.round((r.totalCost / r.orders.length) * 100) / 100
           : 0,
       totalMileage: Math.round(r.totalMileage * 100) / 100,
+      validMileage: Math.round(r.validMileage * 100) / 100,
       totalFreight: Math.round(r.totalFreight * 100) / 100,
       totalCost: Math.round(r.totalCost * 100) / 100,
       totalProfit: Math.round(r.totalProfit * 100) / 100,
       avgCostPerKm:
-        r.totalMileage > 0
-          ? Math.round((r.totalCost / r.totalMileage) * 10000) / 10000
+        r.validMileage > 0
+          ? Math.round((r.totalCost / r.validMileage) * 10000) / 10000
           : 0,
       profitRate:
         r.totalFreight > 0
           ? Math.round((r.totalProfit / r.totalFreight) * 10000) / 100
           : 0,
       lossCount: r.lossCount,
+      zeroMileageCount: r.zeroMileageCount,
       lossRate:
         r.orders.length > 0
           ? Math.round((r.lossCount / r.orders.length) * 10000) / 100

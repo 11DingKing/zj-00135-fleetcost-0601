@@ -3,6 +3,13 @@ const CostPrice = require("../models/CostPrice");
 const Vehicle = require("../models/Vehicle");
 const Driver = require("../models/Driver");
 
+const MIN_VALID_MILEAGE = 1;
+
+function getValidMileage(mileage) {
+  const ml = parseFloat(mileage);
+  return ml >= MIN_VALID_MILEAGE ? ml : 0;
+}
+
 async function getCostPriceByMonth(month) {
   let costPrice = await CostPrice.findOne({ where: { month } });
   if (!costPrice) {
@@ -64,6 +71,8 @@ function calculateCostComponents(
     insuranceCost +
     otherCost;
 
+  const validMl = getValidMileage(ml);
+
   return {
     fuelCost: Math.round(fuelCost * 100) / 100,
     driverSalary: Math.round(driverSalary * 100) / 100,
@@ -72,8 +81,10 @@ function calculateCostComponents(
     insuranceCost: Math.round(insuranceCost * 100) / 100,
     otherCost: 0,
     totalCost: Math.round(totalCost * 100) / 100,
-    costPerKm: ml > 0 ? Math.round((totalCost / ml) * 10000) / 10000 : 0,
+    costPerKm:
+      validMl > 0 ? Math.round((totalCost / validMl) * 10000) / 10000 : 0,
     fuelPriceUsed: fuelPrice,
+    isValidMileage: validMl > 0,
   };
 }
 
@@ -351,4 +362,6 @@ module.exports = {
   getMonthFromDate,
   recalculateAllRunningOrders,
   recalculateOrdersByCriteria,
+  getValidMileage,
+  MIN_VALID_MILEAGE,
 };
